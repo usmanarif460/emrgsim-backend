@@ -1,0 +1,388 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"io/ioutil"
+	"log"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+//go:embed build
+var static embed.FS
+
+func getFileSystem() http.FileSystem {
+	fsys, err := fs.Sub(static, "build")
+	if err != nil {
+		log.Fatal(err)
+	}
+	return http.FS(fsys)
+}
+
+type Error struct {
+	Message string `json:"message"`
+}
+
+type Success struct {
+	Message string `json:"message"`
+}
+
+type Credentials struct {
+	AccessToken      string `json:"access_token"`
+	RefreshToken     string `json:"refresh_token"`
+	RefreshExpiresIn int    `json:"refresh_expires_in"`
+	refreshRate      time.Duration
+}
+
+type ActivateSIMRequest struct {
+	ProductId string `json:"product_id"`
+	Subscriber
+}
+
+type Device struct {
+	Id              string `json:"id"`
+	OperatingSystem string `json:"operating_system"`
+	Model           string `json:"model"`
+	EID             string `json:"eid"`
+}
+
+type Subscriber struct {
+	Email              string `json:"email"`
+	FirstName          string `json:"first_name"`
+	LastName           string `json:"last_name"`
+	CountryOfResidence string `json:"country_of_residence"`
+	Device             Device `json:"device"`
+}
+
+type Order struct {
+	OperationType string `json:"operation_type"`
+	SimType       string `json:"sim_type"`
+	Country       string `json:"country"`
+	Product       struct {
+		Id string `json:"id"`
+	} `json:"product"`
+	Subscriber Subscriber `json:"subscriber"`
+}
+
+type ProductActivate struct {
+	EID       string `json:"eid"`
+	ProductId string `json:"product_id"`
+}
+
+type TruphoneAPI struct {
+	connectApi string
+	appId      string
+
+	ctx      context.Context
+	canceler context.CancelFunc
+
+	tokenUrl     string
+	refreshUrl   string
+	clientId     string
+	clientSecret string
+
+	cred Credentials
+}
+
+func (t *TruphoneAPI) OAuthSetCredentials(ctx context.Context) error {
+	data := url.Values{}
+	data.Add("grant_type", "client_credentials")
+	data.Add("client_id", t.clientId)
+	data.Add("client_secret", t.clientSecret)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.tokenUrl, bytes.NewBufferString(data.Encode()))
+	if err != nil {
+		return err
+	}
+
+	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1e3))
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s: %s", resp.Status, data)
+	}
+
+	err = json.NewDecoder(resp.Body).Decode(&t.cred)
+	if err != nil {
+		return err
+	}
+	t.cred.refreshRate = time.Duration(t.cred.RefreshExpiresIn) * time.Minute
+	t.cred.refreshRate /= 2
+	return nil
+}
+
+func (t *TruphoneAPI) TokenRefresh(ctx context.Context) error {
+	data := url.Values{}
+	data.Add("grant_type", "refresh_token")
+	data.Add("refresh_token", t.cred.RefreshToken)
+	data.Add("client_id", t.clientId)
+	data.Add("client_secret", t.clientSecret)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.refreshUrl, bytes.NewBufferString(data.Encode()))
+	if err != nil {
+		return err
+	}
+
+	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1e3))
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s: %s", resp.Status, data)
+	}
+
+	err = json.NewDecoder(resp.Body).Decode(&t.cred)
+	if err != nil {
+		return err
+	}
+
+	t.cred.refreshRate = time.Duration(t.cred.RefreshExpiresIn) * time.Minute
+	t.cred.refreshRate /= 2
+	return nil
+}
+
+func (t *TruphoneAPI) GetProducts(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	defer cancel()
+
+	pageQuery := r.URL.Query().Get("page")
+	if pageQuery != "" {
+		_, err := strconv.Atoi(pageQuery)
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Error{Message: err.Error()})
+			return
+		}
+	}
+
+	u, err := url.Parse(fmt.Sprintf("%s%s?%s", t.connectApi, "/v2/products?", pageQuery))
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{Message: err.Error()})
+		return
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{Message: err.Error()})
+		return
+	}
+
+	req.Header.Set("X-Correlation-Id", t.appId)
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", t.cred.AccessToken))
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{Message: err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+
+	io.Copy(w, io.LimitReader(resp.Body, 1e6))
+}
+
+func (t *TruphoneAPI) Start() error {
+	if t.ctx != nil {
+		return errors.New("already started")
+	}
+	if err := t.OAuthSetCredentials(context.Background()); err != nil {
+		return fmt.Errorf("unable to oauth credentials %s", err)
+	}
+	t.ctx, t.canceler = context.WithCancel(context.Background())
+	go t.TokenRefreshLoop(t.ctx)
+	return nil
+}
+
+func (t *TruphoneAPI) Stop() {
+	t.canceler()
+}
+
+// TokenRefreshLoop refreshes the oauth credentials periodically
+func (t *TruphoneAPI) TokenRefreshLoop(ctx context.Context) {
+	for {
+		select {
+		case <-time.After(time.Minute):
+			err := t.TokenRefresh(ctx)
+			if err != nil {
+				log.Printf("Unable to refresh token: %s\n", err)
+				err := t.OAuthSetCredentials(ctx)
+				if err != nil {
+					log.Fatalf("Cannot oauth with server: %s", err)
+				}
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (t *TruphoneAPI) ActivateProduct(w http.ResponseWriter, r *http.Request) {
+	var activateReq ActivateSIMRequest
+	err := json.NewDecoder(r.Body).Decode(&activateReq)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{Message: err.Error()})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+	defer cancel()
+
+	u, err := url.Parse(t.connectApi + "/v2/orders")
+
+	buf := bytes.Buffer{}
+	order := Order{
+		OperationType: "ACTIVATION",
+		SimType:       "ESIM",
+		// we need to get the country
+		Country: "US",
+		Subscriber: Subscriber{
+			Email:              "john@doe.com",
+			FirstName:          "John",
+			LastName:           "Doe",
+			CountryOfResidence: "US",
+			Device: Device{
+				OperatingSystem: "ios",
+				Model:           "iPhone",
+				// what is this Id for? docs aren't too clear
+				Id:  "89049032005008882600041980860594",
+				EID: "89049032005008882600041980860594",
+			},
+		},
+	}
+
+	order.Product.Id = activateReq.ProductId
+
+	// real subscriber, above subscriber with the jonh doe stuff is just a test
+	order.Subscriber = activateReq.Subscriber
+
+	// we have to use for the demo so override for now
+	//order.Product.Id = "kn8etk9XBX0gG7pFP5KErXvWVNN4jOERTMVMNEkX-Ak="
+
+	err = json.NewEncoder(&buf).Encode(&order)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{Message: err.Error()})
+		return
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), &buf)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{Message: err.Error()})
+		return
+	}
+	req.Header.Set("X-Correlation-Id", t.appId)
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", t.cred.AccessToken))
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1e3))
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Error{err.Error()})
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{fmt.Sprintf("%s: %s", resp.Status, data)})
+		return
+	}
+
+	json.NewEncoder(w).Encode(Success{"SUCCESS"})
+}
+
+func main() {
+	port := flag.Int("port", 8088, "set port of the api")
+	flag.Parse()
+
+	if *port < 1 {
+		log.Fatal("Required port is missing")
+	}
+	tr := &TruphoneAPI{
+		appId:        fmt.Sprintf("Test-%s", time.Now().Format(time.RFC3339)),
+		tokenUrl:     "https://services.truphone.com/auth/realms/tru-staff/protocol/openid-connect/token",
+		refreshUrl:   "https://services.truphone.com/auth/realms/tru-staff/protocol/openid-connect/token",
+		clientId:     "peakbandwidth_preprod",
+		clientSecret: "242977d3-64ca-4c0f-9767-151677225805",
+		connectApi:   "https://services.truphone.com/connect-api-preprod",
+	}
+	if err := tr.Start(); err != nil {
+		log.Fatalf("Unable to start truhphane %s", err)
+	}
+	defer tr.Stop()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/products", tr.GetProducts)
+	mux.HandleFunc("/api/activate_product", tr.ActivateProduct)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		filepath := r.URL.Path
+		if r.URL.Path == "" || r.URL.Path == "/" {
+			filepath = "build/index.html"
+		} else {
+			filepath = "build" + r.URL.Path
+		}
+		fs, err := static.Open(filepath)
+		if err != nil {
+			filepath = "build/index.html"
+			fs, err = static.Open("build/index.html")
+		}
+		if err != nil {
+			w.WriteHeader(http.StatusNotFound)
+			json.NewEncoder(w).Encode(Error{err.Error()})
+			return
+		}
+		defer fs.Close()
+
+		ctype := mime.TypeByExtension(filepath)
+		if strings.Contains(filepath, "svg") {
+			ctype = "image/svg+xml"
+		}
+		w.Header().Set("Content-Type", ctype)
+		io.Copy(w, fs)
+	})
+
+	l, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer l.Close()
+
+	log.Printf("Server finished: %s", http.Serve(l, mux))
+}
