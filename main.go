@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -331,6 +332,13 @@ func (t *TruphoneAPI) ActivateProduct(w http.ResponseWriter, r *http.Request) {
 func main() {
 	port := flag.Int("port", 8088, "set port of the api")
 	flag.Parse()
+	if portEnv := os.Getenv("PORT"); portEnv != "" {
+		var err error
+		*port, err = strconv.Atoi(portEnv)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
 
 	if *port < 1 {
 		log.Fatal("Required port is missing")
