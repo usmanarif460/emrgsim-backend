@@ -246,6 +246,210 @@ func (t *TruphoneAPI) TokenRefreshLoop(ctx context.Context) {
 	}
 }
 
+type Subscriptions struct {
+	Data []struct {
+		Id    string `json:"id"`
+		SimId string `json:"sim_id"`
+	} `json:"data"`
+}
+
+func (t *TruphoneAPI) CancelSubscriptions(w http.ResponseWriter, r *http.Request) {
+	u, _ := url.Parse(t.connectApi + "/v2/subscriptions")
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{Message: err.Error()})
+		return
+	}
+	req.Header.Set("X-Correlation-Id", t.appId)
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", t.cred.AccessToken))
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1e3))
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Error{err.Error()})
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{fmt.Sprintf("%s: %s", resp.Status, data)})
+		return
+	}
+
+	var subscriptions Subscriptions
+	err = json.NewDecoder(resp.Body).Decode(&subscriptions)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{err.Error()})
+		return
+	}
+
+	responses := make([]string, 0)
+	for i := range subscriptions.Data {
+		err := t.ExpireSubscription(r.Context(), subscriptions.Data[i].Id)
+		if err != nil {
+			responses = append(responses, err.Error())
+		} else {
+			responses = append(responses, "Expired: " + subscriptions.Data[i].Id)
+		}
+	}
+	json.NewEncoder(w).Encode(responses)
+}
+
+func (t *TruphoneAPI) ExpireSubscription(ctx context.Context, subscriptionId string) error {
+	u, _ := url.Parse(t.connectApi + fmt.Sprintf("/v2/subscriptions/%s/expire", subscriptionId))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u.String(), nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Correlation-Id", t.appId)
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", t.cred.AccessToken))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1e3))
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s: %s", resp.Status, data)
+	}
+	return nil
+}
+
+type SIMs struct {
+	Data []struct{
+		ICCID string `json:"iccid"`
+	} `json:"data"`
+}
+
+func (t *TruphoneAPI) DeleteSIMs(w http.ResponseWriter, r *http.Request) {
+	u, _ := url.Parse(t.connectApi + "/v2/sims")
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{Message: err.Error()})
+		return
+	}
+	req.Header.Set("X-Correlation-Id", t.appId)
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", t.cred.AccessToken))
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1e3))
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(Error{err.Error()})
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{fmt.Sprintf("%s: %s", resp.Status, data)})
+		return
+	}
+
+	var sims SIMs
+	err = json.NewDecoder(resp.Body).Decode(&sims)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{err.Error()})
+		return
+	}
+
+	responses := make([]string, 0)
+	for i := range sims.Data {
+		err := t.DeleteSIM(r.Context(), sims.Data[i].ICCID)
+		t.GetSIM(r.Context(), sims.Data[i].ICCID)
+		if err != nil {
+			responses = append(responses, err.Error())
+		} else {
+			responses = append(responses, "Expired: " + sims.Data[i].ICCID)
+		}
+	}
+	json.NewEncoder(w).Encode(responses)
+}
+
+func (t *TruphoneAPI) DeleteSIM(ctx context.Context, simId string) error {
+	u, _ := url.Parse(t.connectApi + fmt.Sprintf("/v2/sims/%s", simId))
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, u.String(), nil)
+	if err != nil {
+		return err
+	}
+
+	req.Header.Set("X-Correlation-Id", t.appId)
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", t.cred.AccessToken))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1e3))
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s: %s", resp.Status, data)
+	}
+	return nil
+}
+
+type SIM struct {
+	Status string `json:"status"`
+	SimType string `json:"sim_type"`
+}
+
+func (t *TruphoneAPI) GetSIM(ctx context.Context, simId string) error {
+	u, _ := url.Parse(t.connectApi + fmt.Sprintf("/v2/sims/%s", simId))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return err
+	}
+
+	req.Header.Set("X-Correlation-Id", t.appId)
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", t.cred.AccessToken))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1e3))
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("%s: %s", resp.Status, data)
+	}
+
+	var sim SIM
+	err = json.NewDecoder(resp.Body).Decode(&sim)
+	log.Println(sim)
+	return err
+}
+
 func (t *TruphoneAPI) ActivateProduct(w http.ResponseWriter, r *http.Request) {
 	var activateReq ActivateSIMRequest
 	err := json.NewDecoder(r.Body).Decode(&activateReq)
@@ -359,6 +563,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/products", tr.GetProducts)
 	mux.HandleFunc("/api/activate_product", tr.ActivateProduct)
+	mux.HandleFunc("/api/subscriptions/cancel_all", tr.CancelSubscriptions)
+	mux.HandleFunc("/api/sims/delete_all", tr.DeleteSIMs)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		filepath := r.URL.Path
 		if r.URL.Path == "" || r.URL.Path == "/" {
