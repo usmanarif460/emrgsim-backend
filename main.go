@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -15,6 +16,8 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/mail"
+	"net/smtp"
 	"net/url"
 	"os"
 	"strconv"
@@ -299,7 +302,7 @@ func (t *TruphoneAPI) CancelSubscriptions(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			responses = append(responses, err.Error())
 		} else {
-			responses = append(responses, "Expired: " + subscriptions.Data[i].Id)
+			responses = append(responses, "Expired: "+subscriptions.Data[i].Id)
 		}
 	}
 	json.NewEncoder(w).Encode(responses)
@@ -331,7 +334,7 @@ func (t *TruphoneAPI) ExpireSubscription(ctx context.Context, subscriptionId str
 }
 
 type SIMs struct {
-	Data []struct{
+	Data []struct {
 		ICCID string `json:"iccid"`
 	} `json:"data"`
 }
@@ -383,7 +386,7 @@ func (t *TruphoneAPI) DeleteSIMs(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			responses = append(responses, err.Error())
 		} else {
-			responses = append(responses, "Expired: " + sims.Data[i].ICCID)
+			responses = append(responses, "Expired: "+sims.Data[i].ICCID)
 		}
 	}
 	json.NewEncoder(w).Encode(responses)
@@ -415,8 +418,62 @@ func (t *TruphoneAPI) DeleteSIM(ctx context.Context, simId string) error {
 	return nil
 }
 
+func (t *TruphoneAPI) GenerateEmail(w http.ResponseWriter, req *http.Request) {
+	smtpServer := "smtpout.secureserver.net"
+	auth := smtp.PlainAuth(
+		"",
+		"kenya-immigration@emrgsim.com",
+		"testpass!!123",
+		smtpServer,
+	)
+
+	from := mail.Address{"Kenya Immigration - eVisa", "kenya-immigration@emrgsim.com"}
+	to := mail.Address{"Philip Mbonye", "philip@peakbw.com"}
+	title := "EmrgSIM Activation Code"
+	body := strings.Join([]string{
+		"<html><body>",
+		"Hello <b>Philip Mbonye</b>,<br><br>",
+		"Your activation Code: <b>36434</b><br><br>",
+		"Thanks,<br> Your EmrgSIM Team<br><br><br>",
+		"<img src='http://kaa-emrgsim.herokuapp.com/static/media/logo.15992e2b.png'>",
+		"</body></html>",
+	}, "")
+
+	header := make(map[string]string)
+	header["From"] = from.String()
+	header["To"] = to.String()
+	header["Subject"] = title
+	header["MIME-Version"] = "1.0"
+	header["Content-Type"] = "text/html; charset=\"utf-8\""
+	header["Content-Transfer-Encoding"] = "base64"
+
+	message := ""
+	for k, v := range header {
+		message += fmt.Sprintf("%s: %s\r\n", k, v)
+	}
+
+	message += "\r\n" + base64.StdEncoding.EncodeToString([]byte(body))
+
+	// Connect to the server, authenticate, set the sender and recipient,
+	// and send the email all in one step.
+	err := smtp.SendMail(
+		smtpServer+":587",
+		auth,
+		from.Address,
+		[]string{to.Address, "info@emrgtechnologies.com", "daleaguemp3@gmail.com", "daleannin@gmail.com"},
+		[]byte(message),
+	)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		w.Write([]byte(err.Error()))
+		return
+	}
+
+	w.Write([]byte("Success"))
+}
+
 type SIM struct {
-	Status string `json:"status"`
+	Status  string `json:"status"`
 	SimType string `json:"sim_type"`
 }
 
@@ -565,6 +622,7 @@ func main() {
 	mux.HandleFunc("/api/activate_product", tr.ActivateProduct)
 	mux.HandleFunc("/api/subscriptions/cancel_all", tr.CancelSubscriptions)
 	mux.HandleFunc("/api/sims/delete_all", tr.DeleteSIMs)
+	mux.HandleFunc("/api/email", tr.GenerateEmail)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		filepath := r.URL.Path
 		if r.URL.Path == "" || r.URL.Path == "/" {
