@@ -433,7 +433,7 @@ func (t *TruphoneAPI) GenerateEmail(w http.ResponseWriter, req *http.Request) {
 	body := strings.Join([]string{
 		"<html><body>",
 		"Hello <b>Philip Mbonye</b>,<br><br>",
-		"Your activation Code: <b>36434</b><br><br>",
+		"Your activation Code: <b>364349</b><br><br>",
 		"Thanks,<br> Your EmrgSIM Team<br><br><br>",
 		"<img src='http://kaa-emrgsim.herokuapp.com/static/media/logo.15992e2b.png'>",
 		"</body></html>",
