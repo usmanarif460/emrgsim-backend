@@ -1,23 +1,23 @@
 {
   "files": {
-    "main.css": "/static/css/main.a8081dd5.chunk.css",
-    "main.js": "/static/js/main.9d191700.chunk.js",
-    "main.js.map": "/static/js/main.9d191700.chunk.js.map",
-    "runtime-main.js": "/static/js/runtime-main.0722e1d8.js",
-    "runtime-main.js.map": "/static/js/runtime-main.0722e1d8.js.map",
-    "static/js/2.0799ce25.chunk.js": "/static/js/2.0799ce25.chunk.js",
-    "static/js/2.0799ce25.chunk.js.map": "/static/js/2.0799ce25.chunk.js.map",
-    "static/js/3.16969297.chunk.js": "/static/js/3.16969297.chunk.js",
-    "static/js/3.16969297.chunk.js.map": "/static/js/3.16969297.chunk.js.map",
+    "main.css": "/static/css/main.cf825951.chunk.css",
+    "main.js": "/static/js/main.b58e6f94.chunk.js",
+    "main.js.map": "/static/js/main.b58e6f94.chunk.js.map",
+    "runtime-main.js": "/static/js/runtime-main.373fa800.js",
+    "runtime-main.js.map": "/static/js/runtime-main.373fa800.js.map",
+    "static/js/2.0cba5042.chunk.js": "/static/js/2.0cba5042.chunk.js",
+    "static/js/2.0cba5042.chunk.js.map": "/static/js/2.0cba5042.chunk.js.map",
+    "static/js/3.3974a0e1.chunk.js": "/static/js/3.3974a0e1.chunk.js",
+    "static/js/3.3974a0e1.chunk.js.map": "/static/js/3.3974a0e1.chunk.js.map",
     "index.html": "/index.html",
-    "static/css/main.a8081dd5.chunk.css.map": "/static/css/main.a8081dd5.chunk.css.map",
-    "static/js/2.0799ce25.chunk.js.LICENSE.txt": "/static/js/2.0799ce25.chunk.js.LICENSE.txt",
+    "static/css/main.cf825951.chunk.css.map": "/static/css/main.cf825951.chunk.css.map",
+    "static/js/2.0cba5042.chunk.js.LICENSE.txt": "/static/js/2.0cba5042.chunk.js.LICENSE.txt",
     "static/media/logo.15992e2b.png": "/static/media/logo.15992e2b.png"
   },
   "entrypoints": [
-    "static/js/runtime-main.0722e1d8.js",
-    "static/js/2.0799ce25.chunk.js",
-    "static/css/main.a8081dd5.chunk.css",
-    "static/js/main.9d191700.chunk.js"
+    "static/js/runtime-main.373fa800.js",
+    "static/js/2.0cba5042.chunk.js",
+    "static/css/main.cf825951.chunk.css",
+    "static/js/main.b58e6f94.chunk.js"
   ]
 }
