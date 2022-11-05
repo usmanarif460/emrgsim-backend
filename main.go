@@ -101,6 +101,71 @@ type TruphoneAPI struct {
 	cred Credentials
 }
 
+var passport bytes.Buffer
+
+var passportData = struct {
+	passportImage  string
+	passportNumber string
+	firstName      string
+	middleName     string
+	lastName       string
+	dob            string
+	gender         string
+	nationality    string
+	streetAddress  string
+	apartment      string
+	city           string
+	state          string
+	zip            string
+	selfieImage    string
+}{}
+
+var formData = map[string]*string{
+	"passport-image":       &passportData.passportImage,
+	"passport-number":      &passportData.passportNumber,
+	"first-name":           &passportData.firstName,
+	"middle-name-optional": &passportData.middleName,
+	"last-name":            &passportData.lastName,
+	"dob":                  &passportData.dob,
+	"gender":               &passportData.gender,
+	"nationality":          &passportData.nationality,
+	"street-address":       &passportData.streetAddress,
+	"apartment-optional":   &passportData.apartment,
+	"city":                 &passportData.city,
+	"state":                &passportData.state,
+	"zip":                  &passportData.zip,
+	"selfie-image":         &passportData.selfieImage,
+}
+
+func UploadPassportFile(w http.ResponseWriter, r *http.Request) {
+	err := r.ParseForm()
+	if err != nil {
+		log.Printf("Unable to parse form: %s", err)
+		http.Redirect(w, r, "/passport", http.StatusSeeOther)
+		return
+	}
+	for name := range formData {
+		val := r.Form.Get(name)
+		if !strings.Contains(name, "optional") && len(val) == 0 {
+			log.Printf("%s is not optional", name)
+			http.Redirect(w, r, "/passport", http.StatusSeeOther)
+			return
+		}
+
+		*formData[name] = val
+	}
+
+	http.Redirect(w, r, "/terms-and-conditions", http.StatusSeeOther)
+}
+
+type Identification struct {
+	Email string `json:"email"`
+	// Name of person
+	Name string `json:"name"`
+	// Passport location of image
+	Passport string `json:"passport"`
+}
+
 func (t *TruphoneAPI) OAuthSetCredentials(ctx context.Context) error {
 	data := url.Values{}
 	data.Add("grant_type", "client_credentials")
@@ -623,6 +688,7 @@ func main() {
 	mux.HandleFunc("/api/subscriptions/cancel_all", tr.CancelSubscriptions)
 	mux.HandleFunc("/api/sims/delete_all", tr.DeleteSIMs)
 	mux.HandleFunc("/api/email", tr.GenerateEmail)
+	mux.HandleFunc("/api/passport_data", UploadPassportFile)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		filepath := r.URL.Path
 		if r.URL.Path == "" || r.URL.Path == "/" {
