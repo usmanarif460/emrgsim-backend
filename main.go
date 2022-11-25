@@ -613,7 +613,7 @@ func (t *TruphoneAPI) ActivateProduct(w http.ResponseWriter, r *http.Request) {
 	order.Subscriber = activateReq.Subscriber
 
 	// we have to use for the demo so override for now
-	order.Product.Id = "kn8etk9XBX0gG7pFP5KErXvWVNN4jOERTMVMNEkX-Ak="
+	// order.Product.Id = "kn8etk9XBX0gG7pFP5KErXvWVNN4jOERTMVMNEkX-Ak="
 
 	err = json.NewEncoder(&buf).Encode(&order)
 	if err != nil {
