@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"io/ioutil"
 	"log"
 	"mime"
@@ -21,9 +23,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"embed"
-	"io/fs"
 )
 
 //go:embed build
@@ -165,6 +164,35 @@ type Identification struct {
 	Name string `json:"name"`
 	// Passport location of image
 	Passport string `json:"passport"`
+}
+
+func (t *TruphoneAPI) OrderDetails(w http.ResponseWriter, r *http.Request) {
+	order := r.URL.Query().Get("id")
+	if order == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte("missing id query"))
+		return
+	}
+	u, _ := url.Parse(t.connectApi + "/v2/orders/" + order)
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, u.String(), nil)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{Message: err.Error()})
+		return
+	}
+	req.Header.Set("X-Correlation-Id", t.appId)
+	req.Header.Set("Authorization", fmt.Sprintf("Bearer %s", t.cred.AccessToken))
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(Error{err.Error()})
+		return
+	}
+	defer resp.Body.Close()
+
+	io.Copy(w, resp.Body)
 }
 
 func (t *TruphoneAPI) OAuthSetCredentials(ctx context.Context) error {
@@ -693,6 +721,7 @@ func main() {
 	mux.HandleFunc("/api/sims/delete_all", tr.DeleteSIMs)
 	mux.HandleFunc("/api/email", tr.GenerateEmail)
 	mux.HandleFunc("/api/passport_data", UploadPassportFile)
+	mux.HandleFunc("/api/orders", tr.OrderDetails)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		filepath := r.URL.Path
 		if r.URL.Path == "" || r.URL.Path == "/" {
