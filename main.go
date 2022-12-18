@@ -3,14 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
-	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"io/ioutil"
 	"log"
 	"mime"
@@ -23,6 +21,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"embed"
+	"io/fs"
 )
 
 //go:embed build
@@ -640,8 +641,9 @@ func (t *TruphoneAPI) ActivateProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
+	data, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1e3))
+
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		data, err := ioutil.ReadAll(io.LimitReader(resp.Body, 1e3))
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			json.NewEncoder(w).Encode(Error{err.Error()})
@@ -651,6 +653,8 @@ func (t *TruphoneAPI) ActivateProduct(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(Error{fmt.Sprintf("%s: %s", resp.Status, data)})
 		return
 	}
+
+	log.Println(string(data))
 
 	json.NewEncoder(w).Encode(Success{"SUCCESS"})
 }
