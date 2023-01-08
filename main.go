@@ -158,6 +158,10 @@ func UploadPassportFile(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/terms-and-conditions", http.StatusSeeOther)
 }
 
+func GetPassportFile(w http.ResponseWriter, r *http.Request) {
+	json.NewEncoder(w).Encode(formData)
+}
+
 type Identification struct {
 	Email string `json:"email"`
 	// Name of person
@@ -721,7 +725,11 @@ func main() {
 	mux.HandleFunc("/api/sims/delete_all", tr.DeleteSIMs)
 	mux.HandleFunc("/api/email", tr.GenerateEmail)
 	mux.HandleFunc("/api/passport_data", UploadPassportFile)
+<<<<<<< Updated upstream
 	mux.HandleFunc("/api/orders", tr.OrderDetails)
+=======
+	mux.HandleFunc("/api/get_passport_data", GetPassportFile)
+>>>>>>> Stashed changes
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		filepath := r.URL.Path
 		if r.URL.Path == "" || r.URL.Path == "/" {
