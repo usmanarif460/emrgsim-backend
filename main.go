@@ -116,8 +116,10 @@ var passportData = struct {
 	apartment      string
 	city           string
 	state          string
+	country        string
 	zip            string
 	selfieImage    string
+	validated      bool
 }{}
 
 var formData = map[string]*string{
@@ -135,6 +137,7 @@ var formData = map[string]*string{
 	"state":                &passportData.state,
 	"zip":                  &passportData.zip,
 	"selfie-image":         &passportData.selfieImage,
+	"country":              &passportData.country,
 }
 
 func UploadPassportFile(w http.ResponseWriter, r *http.Request) {
@@ -154,6 +157,8 @@ func UploadPassportFile(w http.ResponseWriter, r *http.Request) {
 
 		*formData[name] = val
 	}
+
+	passportData.validated = false
 
 	http.Redirect(w, r, "/terms-and-conditions", http.StatusSeeOther)
 }
@@ -606,6 +611,10 @@ func (t *TruphoneAPI) GetSIM(ctx context.Context, simId string) error {
 }
 
 func (t *TruphoneAPI) ActivateProduct(w http.ResponseWriter, r *http.Request) {
+	if !passportData.validated {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
 	var activateReq ActivateSIMRequest
 	err := json.NewDecoder(r.Body).Decode(&activateReq)
 	if err != nil {
@@ -688,6 +697,11 @@ func (t *TruphoneAPI) ActivateProduct(w http.ResponseWriter, r *http.Request) {
 
 	log.Println(string(data))
 
+	for name := range formData {
+		*formData[name] = ""
+	}
+	passportData.validated = false
+
 	json.NewEncoder(w).Encode(Success{"SUCCESS"})
 }
 
@@ -725,11 +739,12 @@ func main() {
 	mux.HandleFunc("/api/sims/delete_all", tr.DeleteSIMs)
 	mux.HandleFunc("/api/email", tr.GenerateEmail)
 	mux.HandleFunc("/api/passport_data", UploadPassportFile)
-<<<<<<< Updated upstream
 	mux.HandleFunc("/api/orders", tr.OrderDetails)
-=======
 	mux.HandleFunc("/api/get_passport_data", GetPassportFile)
->>>>>>> Stashed changes
+	mux.HandleFunc("/api/validate_passport", func(writer http.ResponseWriter, request *http.Request) {
+		passportData.validated = true
+
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		filepath := r.URL.Path
 		if r.URL.Path == "" || r.URL.Path == "/" {
