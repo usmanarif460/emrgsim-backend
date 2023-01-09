@@ -52,6 +52,7 @@ type Credentials struct {
 }
 
 type ActivateSIMRequest struct {
+	ByPass    bool   `json:"bypass"`
 	ProductId string `json:"product_id"`
 	Subscriber
 }
@@ -611,15 +612,15 @@ func (t *TruphoneAPI) GetSIM(ctx context.Context, simId string) error {
 }
 
 func (t *TruphoneAPI) ActivateProduct(w http.ResponseWriter, r *http.Request) {
-	if !passportData.validated {
-		w.WriteHeader(http.StatusForbidden)
-		return
-	}
 	var activateReq ActivateSIMRequest
 	err := json.NewDecoder(r.Body).Decode(&activateReq)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(Error{Message: err.Error()})
+		return
+	}
+	if !passportData.validated && !activateReq.ByPass {
+		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 
