@@ -28,6 +28,11 @@ import (
 //go:embed build
 var static embed.FS
 
+func enableCors(w *http.ResponseWriter) {
+	(*w).Header().Set("Access-Control-Allow-Origin", "*")
+	}
+	
+
 func getFileSystem() http.FileSystem {
 	fsys, err := fs.Sub(static, "build")
 	if err != nil {
@@ -140,6 +145,8 @@ var formData = map[string]*string{
 	"selfie-image":         &passportData.selfieImage,
 	"country":              &passportData.country,
 }
+
+
 
 func UploadPassportFile(w http.ResponseWriter, r *http.Request) {
 	err := r.ParseForm()
@@ -276,6 +283,7 @@ func (t *TruphoneAPI) TokenRefresh(ctx context.Context) error {
 }
 
 func (t *TruphoneAPI) GetProducts(w http.ResponseWriter, r *http.Request) {
+	enableCors(&w)
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
 
