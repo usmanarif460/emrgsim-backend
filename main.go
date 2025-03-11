@@ -28,10 +28,14 @@ import (
 //go:embed build
 var static embed.FS
 
-func enableCors(w *http.ResponseWriter) {
-	(*w).Header().Set("Access-Control-Allow-Origin", "*")
-	}
-	
+func enableCors(w http.ResponseWriter) {
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Credentials", "true")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With")
+	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT")
+}
+
+
 
 func getFileSystem() http.FileSystem {
 	fsys, err := fs.Sub(static, "build")
@@ -149,17 +153,22 @@ var formData = map[string]*string{
 
 
 func UploadPassportFile(w http.ResponseWriter, r *http.Request) {
+	enableCors(w)
+
+	if strings.ToLower(r.Method) == "options" {
+		w.WriteHeader(204)
+		return
+	}
+
 	err := r.ParseForm()
 	if err != nil {
 		log.Printf("Unable to parse form: %s", err)
-		http.Redirect(w, r, "/passport", http.StatusSeeOther)
 		return
 	}
 	for name := range formData {
 		val := r.Form.Get(name)
 		if !strings.Contains(name, "optional") && len(val) == 0 {
 			log.Printf("%s is not optional", name)
-			http.Redirect(w, r, "/passport", http.StatusSeeOther)
 			return
 		}
 
@@ -172,6 +181,13 @@ func UploadPassportFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func GetPassportFile(w http.ResponseWriter, r *http.Request) {
+	enableCors(w)
+
+	if strings.ToLower(r.Method) == "options" {
+		w.WriteHeader(204)
+		return
+	}
+
 	json.NewEncoder(w).Encode(formData)
 }
 
@@ -283,7 +299,7 @@ func (t *TruphoneAPI) TokenRefresh(ctx context.Context) error {
 }
 
 func (t *TruphoneAPI) GetProducts(w http.ResponseWriter, r *http.Request) {
-	enableCors(&w)
+	enableCors(w)
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
 
