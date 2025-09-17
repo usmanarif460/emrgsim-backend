@@ -35,8 +35,6 @@ func enableCors(w http.ResponseWriter) {
 	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT")
 }
 
-
-
 func getFileSystem() http.FileSystem {
 	fsys, err := fs.Sub(static, "build")
 	if err != nil {
@@ -149,8 +147,6 @@ var formData = map[string]*string{
 	"selfie-image":         &passportData.selfieImage,
 	"country":              &passportData.country,
 }
-
-
 
 func UploadPassportFile(w http.ResponseWriter, r *http.Request) {
 	enableCors(w)
@@ -730,6 +726,54 @@ func (t *TruphoneAPI) ActivateProduct(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(Success{"SUCCESS"})
 }
 
+// VisaData struct and storage
+type VisaData struct {
+	FullName      string `json:"full_name"`
+	ApplicationID string `json:"application_id"`
+	ValidUntil    string `json:"valid_until"`
+	DateOfBirth   string `json:"date_of_birth"`
+}
+
+var visaDataStore = struct {
+	data *VisaData
+}{}
+
+// Handler to store visa data (POST)
+func StoreVisaData(w http.ResponseWriter, r *http.Request) {
+	enableCors(w)
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var visa VisaData
+	if err := json.NewDecoder(r.Body).Decode(&visa); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(Error{Message: err.Error()})
+		return
+	}
+	visaDataStore.data = &visa
+	json.NewEncoder(w).Encode(Success{Message: "Visa data stored"})
+}
+
+// Handler to get visa data (GET)
+func GetVisaData(w http.ResponseWriter, r *http.Request) {
+	enableCors(w)
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if visaDataStore.data == nil {
+		w.WriteHeader(http.StatusNotFound)
+		json.NewEncoder(w).Encode(Error{Message: "No visa data found"})
+		return
+	}
+	json.NewEncoder(w).Encode(visaDataStore.data)
+}
+
 func main() {
 	port := flag.Int("port", 8088, "set port of the api")
 	flag.Parse()
@@ -769,6 +813,18 @@ func main() {
 	mux.HandleFunc("/api/validate_passport", func(writer http.ResponseWriter, request *http.Request) {
 		passportData.validated = true
 
+	})
+	mux.HandleFunc("/api/visa-data", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			StoreVisaData(w, r)
+		} else if r.Method == http.MethodGet {
+			GetVisaData(w, r)
+		} else if r.Method == http.MethodOptions {
+			enableCors(w)
+			w.WriteHeader(http.StatusNoContent)
+		} else {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		filepath := r.URL.Path
