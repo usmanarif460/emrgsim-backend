@@ -148,6 +148,17 @@ var formData = map[string]*string{
 	"country":              &passportData.country,
 }
 
+// Helper to get string from form or JSON with fallback keys
+func getFormValue(r *http.Request, keys ...string) string {
+	for _, key := range keys {
+		val := r.FormValue(key)
+		if val != "" {
+			return val
+		}
+	}
+	return ""
+}
+
 func UploadPassportFile(w http.ResponseWriter, r *http.Request) {
 	enableCors(w)
 
@@ -156,24 +167,57 @@ func UploadPassportFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := r.ParseForm()
-	if err != nil {
-		log.Printf("Unable to parse form: %s", err)
-		return
-	}
-	for name := range formData {
-		val := r.Form.Get(name)
-		if !strings.Contains(name, "optional") && len(val) == 0 {
-			log.Printf("%s is not optional", name)
+	// Accept both form and JSON
+	contentType := r.Header.Get("Content-Type")
+	if strings.Contains(contentType, "application/json") {
+		var raw map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(Error{Message: err.Error()})
 			return
 		}
-
-		*formData[name] = val
+		passportData.passportImage = getString(raw, "passport-image", "passportImage")
+		passportData.passportNumber = getString(raw, "passport-number", "passportNumber")
+		passportData.firstName = getString(raw, "first-name", "firstName")
+		passportData.middleName = getString(raw, "middle-name-optional", "middleName")
+		passportData.lastName = getString(raw, "last-name", "lastName")
+		passportData.dob = getString(raw, "dob", "dateOfBirth")
+		passportData.gender = getString(raw, "gender")
+		passportData.nationality = getString(raw, "nationality")
+		passportData.streetAddress = getString(raw, "street-address", "streetAddress")
+		passportData.apartment = getString(raw, "apartment-optional", "apartmentNo")
+		passportData.city = getString(raw, "city")
+		passportData.state = getString(raw, "state", "province")
+		passportData.country = getString(raw, "country")
+		passportData.zip = getString(raw, "zip", "postalCode")
+		passportData.selfieImage = getString(raw, "selfie-image", "selfieImage")
+		passportData.validated = false
+	} else {
+		err := r.ParseForm()
+		if err != nil {
+			log.Printf("Unable to parse form: %s", err)
+			return
+		}
+		passportData.passportImage = getFormValue(r, "passport-image", "passportImage")
+		passportData.passportNumber = getFormValue(r, "passport-number", "passportNumber")
+		passportData.firstName = getFormValue(r, "first-name", "firstName")
+		passportData.middleName = getFormValue(r, "middle-name-optional", "middleName")
+		passportData.lastName = getFormValue(r, "last-name", "lastName")
+		passportData.dob = getFormValue(r, "dob", "dateOfBirth")
+		passportData.gender = getFormValue(r, "gender")
+		passportData.nationality = getFormValue(r, "nationality")
+		passportData.streetAddress = getFormValue(r, "street-address", "streetAddress")
+		passportData.apartment = getFormValue(r, "apartment-optional", "apartmentNo")
+		passportData.city = getFormValue(r, "city")
+		passportData.state = getFormValue(r, "state", "province")
+		passportData.country = getFormValue(r, "country")
+		passportData.zip = getFormValue(r, "zip", "postalCode")
+		passportData.selfieImage = getFormValue(r, "selfie-image", "selfieImage")
+		passportData.validated = false
 	}
 
-	passportData.validated = false
-
-	http.Redirect(w, r, "/terms-and-conditions", http.StatusSeeOther)
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(Success{Message: "Passport data stored"})
 }
 
 func GetPassportFile(w http.ResponseWriter, r *http.Request) {
@@ -732,6 +776,7 @@ type VisaData struct {
 	ApplicationID string `json:"application_id"`
 	ValidUntil    string `json:"valid_until"`
 	DateOfBirth   string `json:"date_of_birth"`
+	VisaImage     string `json:"visa_image"`
 }
 
 var visaDataStore = struct {
@@ -749,12 +794,23 @@ func StoreVisaData(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	var visa VisaData
-	if err := json.NewDecoder(r.Body).Decode(&visa); err != nil {
+
+	// Use a map to flexibly handle both camelCase and snake_case
+	var raw map[string]interface{}
+	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(Error{Message: err.Error()})
 		return
 	}
+
+	visa := VisaData{
+		FullName:      getString(raw, "full_name", "name"),
+		ApplicationID: getString(raw, "application_id", "applicationId"),
+		ValidUntil:    getString(raw, "valid_until", "validUntil"),
+		DateOfBirth:   getString(raw, "date_of_birth", "dateOfBirth"),
+		VisaImage:     getString(raw, "visa_image", "visa-image"),
+	}
+
 	visaDataStore.data = &visa
 	json.NewEncoder(w).Encode(Success{Message: "Visa data stored"})
 }
@@ -860,4 +916,15 @@ func main() {
 	defer l.Close()
 
 	log.Printf("Server finished: %s", http.Serve(l, mux))
+}
+
+func getString(data map[string]interface{}, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := data[key]; ok {
+			if str, ok := value.(string); ok {
+				return str
+			}
+		}
+	}
+	return ""
 }
